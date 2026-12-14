@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "21113182931",
+    "project_id": "fresho-d2603",
+    "storage_bucket": "fresho-d2603.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:21113182931:android:17dd68be1ebfec63725226",
+        "android_client_info": {
+          "package_name": "com.example.customer_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBNyGxIPqy0onBjk6oo9b1TnAakAK6DbIM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:21113182931:android:68582b4a71c9358b725226",
+        "android_client_info": {
+          "package_name": "com.fresho.fresho_projects"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBNyGxIPqy0onBjk6oo9b1TnAakAK6DbIM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
