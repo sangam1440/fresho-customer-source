@@ -1,0 +1,71 @@
+
+name: FRESHO Customer APK Build and Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+
+      - name: Restore Existing Android Signing Key
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          mkdir -p "$HOME/.android"
+          echo "$SIGNING_KEY" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+
+      - name: Install Packages
+        run: flutter pub get
+
+      - name: Read App Version
+        id: version
+        shell: bash
+        run: |
+          FULL_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          VERSION=${FULL_VERSION%%+*}
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ secrets.APK_RELEASE_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          if gh release view "$TAG" --repo sangam1440/fresho-customer-apk >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" \
+              --repo sangam1440/fresho-customer-apk --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --repo sangam1440/fresho-customer-apk \
+              --title "FRESHO Customer App $TAG" \
+              --notes "Automated FRESHO Customer App release."
+          fi
