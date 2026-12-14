@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,6 +9,9 @@ import 'firebase_options.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:apk_sideload/install_apk.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -2253,6 +2257,8 @@ class _FreshoUpdateGateState extends State<FreshoUpdateGate> {
   String _latestVersion = '';
   String _releaseNotes = '';
   String _apkUrl = '';
+  bool _downloading = false;
+  double _downloadProgress = 0;
 
   @override
   void initState() {
@@ -2337,29 +2343,74 @@ class _FreshoUpdateGateState extends State<FreshoUpdateGate> {
 
   Future<void> _openApk() async {
     final uri = Uri.tryParse(_apkUrl);
-    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+    if (uri == null || uri.scheme != 'https') {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Update download link abhi available nahi hai.')),
+        const SnackBar(content: Text('Update download link valid nahi hai.')),
       );
       return;
     }
 
+    if (_downloading) return;
+
+    setState(() {
+      _downloading = true;
+      _downloadProgress = 0;
+    });
+
     try {
-      final opened = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
+      final directory = await getTemporaryDirectory();
+      final apkPath = '${directory.path}${Platform.pathSeparator}fresho_update.apk';
+      final apkFile = File(apkPath);
+      if (await apkFile.exists()) {
+        await apkFile.delete();
+      }
+
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(minutes: 5),
+          followRedirects: true,
+          validateStatus: (status) => status != null && status >= 200 && status < 300,
+        ),
       );
-      if (!opened && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Download link open nahi ho paaya.')),
-        );
+
+      await dio.download(
+        _apkUrl,
+        apkPath,
+        onReceiveProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
+          });
+        },
+        deleteOnError: true,
+      );
+
+      if (!await apkFile.exists() || await apkFile.length() == 0) {
+        throw Exception('Downloaded APK file is empty.');
       }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Download link open nahi ho paaya.')),
-        );
-      }
+
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _downloadProgress = 1;
+      });
+
+      // Opens Android's system package installer. The user must confirm install.
+      await InstallApk().installApk(apkPath);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Update download/install start nahi ho paaya. Internet check karke dobara try karein. ($error)',
+          ),
+          duration: const Duration(seconds: 6),
+        ),
+      );
     }
   }
 
@@ -2415,16 +2466,43 @@ class _FreshoUpdateGateState extends State<FreshoUpdateGate> {
                         width: double.infinity,
                         height: 50,
                         child: ElevatedButton.icon(
-                          onPressed: canDownload ? _openApk : null,
-                          icon: const Icon(Icons.download),
-                          label: const Text('Update FRESHO'),
+                          onPressed: canDownload && !_downloading ? _openApk : null,
+                          icon: _downloading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.download),
+                          label: Text(
+                            _downloading
+                                ? 'Downloading... ${(_downloadProgress * 100).clamp(0, 100).toStringAsFixed(0)}%'
+                                : 'Update FRESHO',
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: green,
                             foregroundColor: Colors.white,
                           ),
                         ),
                       ),
-                      if (!_mustUpdate) ...[
+                      if (_downloading) ...[
+                        const SizedBox(height: 14),
+                        LinearProgressIndicator(
+                          value: _downloadProgress > 0 ? _downloadProgress : null,
+                          color: green,
+                          backgroundColor: const Color(0xFFEAF7E9),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'FRESHO update download ho raha hai. App band na karein.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.black54, fontSize: 12),
+                        ),
+                      ],
+                      if (!_mustUpdate && !_downloading) ...[
                         const SizedBox(height: 10),
                         TextButton(
                           onPressed: () => setState(() => _optionalUpdate = false),
@@ -2441,7 +2519,7 @@ class _FreshoUpdateGateState extends State<FreshoUpdateGate> {
                       ],
                       const SizedBox(height: 12),
                       TextButton.icon(
-                        onPressed: _checkForUpdate,
+                        onPressed: _downloading ? null : _checkForUpdate,
                         icon: const Icon(Icons.refresh, color: green),
                         label: const Text('Check Again', style: TextStyle(color: green)),
                       ),
