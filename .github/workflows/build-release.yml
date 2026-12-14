@@ -41,18 +41,50 @@ jobs:
       - name: Install Packages
         run: flutter pub get
 
-      - name: Read App Version
+      - name: Generate Automatic App Version
         id: version
         shell: bash
         run: |
-          FULL_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
-          VERSION=${FULL_VERSION%%+*}
+          set -e
 
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          FULL_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+
+          BASE_VERSION="${FULL_VERSION%%+*}"
+
+          if [[ "$FULL_VERSION" == *"+"* ]]; then
+            BASE_BUILD="${FULL_VERSION#*+}"
+          else
+            BASE_BUILD=0
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE_VERSION"
+
+          if ! [[ "$MAJOR" =~ ^[0-9]+$ && "$MINOR" =~ ^[0-9]+$ && "$PATCH" =~ ^[0-9]+$ && "$BASE_BUILD" =~ ^[0-9]+$ ]]; then
+            echo "Invalid version in pubspec.yaml: $FULL_VERSION"
+            exit 1
+          fi
+
+          RUN_NUMBER="$GITHUB_RUN_NUMBER"
+
+          NEW_PATCH=$((PATCH + RUN_NUMBER))
+          NEW_BUILD=$((BASE_BUILD + RUN_NUMBER))
+
+          VERSION_NAME="${MAJOR}.${MINOR}.${NEW_PATCH}"
+          VERSION_CODE="$NEW_BUILD"
+          TAG="v${VERSION_NAME}"
+
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_number=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          echo "Automatic Version: $VERSION_NAME"
+          echo "Android Build Number: $VERSION_CODE"
 
       - name: Build Release APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.version.outputs.version }}" \
+            --build-number="${{ steps.version.outputs.build_number }}"
 
       - name: Publish APK
         env:
@@ -93,6 +125,8 @@ jobs:
           RELEASE_NOTES: ${{ steps.release.outputs.notes }}
         shell: bash
         run: |
+          set -e
+
           APK_URL="https://github.com/sangam1440/fresho-customer-apk/releases/download/v${APP_VERSION}/app-release.apk"
 
           PAYLOAD=$(jq -n \
@@ -116,3 +150,6 @@ jobs:
             -d "$PAYLOAD"
 
           echo "Firebase Customer App Update Config Updated Successfully!"
+          echo "Latest Version: $APP_VERSION"
+          echo "Minimum Version: $APP_VERSION"
+          echo "APK URL: $APK_URL"
