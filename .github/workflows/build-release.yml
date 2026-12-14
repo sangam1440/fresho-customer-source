@@ -47,6 +47,7 @@ jobs:
         run: |
           FULL_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
           VERSION=${FULL_VERSION%%+*}
+
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -69,3 +70,49 @@ jobs:
               --title "FRESHO Customer App $TAG" \
               --notes "Automated FRESHO Customer App release."
           fi
+
+      - name: Generate Release Information
+        id: release
+        shell: bash
+        run: |
+          echo "notes<<EOF" >> "$GITHUB_OUTPUT"
+          git log -1 --pretty=%s >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate with Firebase
+        id: firebase-auth
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Update Firebase Firestore
+        env:
+          FIREBASE_ACCESS_TOKEN: ${{ steps.firebase-auth.outputs.access_token }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_NOTES: ${{ steps.release.outputs.notes }}
+        shell: bash
+        run: |
+          APK_URL="https://github.com/sangam1440/fresho-customer-apk/releases/download/v${APP_VERSION}/app-release.apk"
+
+          PAYLOAD=$(jq -n \
+            --arg version "$APP_VERSION" \
+            --arg url "$APK_URL" \
+            --arg notes "$RELEASE_NOTES" \
+            '{
+              fields: {
+                latestVersion: {stringValue: $version},
+                minimumVersion: {stringValue: $version},
+                apkUrl: {stringValue: $url},
+                releaseNotes: {stringValue: $notes}
+              }
+            }')
+
+          curl --silent --show-error --fail-with-body \
+            -X PATCH \
+            "https://firestore.googleapis.com/v1/projects/fresho-d2603/databases/(default)/documents/app_config/customer_app_update?updateMask.fieldPaths=latestVersion&updateMask.fieldPaths=minimumVersion&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=releaseNotes" \
+            -H "Authorization: Bearer $FIREBASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD"
+
+          echo "Firebase Customer App Update Config Updated Successfully!"
